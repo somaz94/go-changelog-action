@@ -17,7 +17,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -o /go-changelog-action ./cmd/main.go
 
 # Runtime stage
-FROM alpine:3.24
+FROM alpine:3.25
 
 RUN apk add --no-cache git
 

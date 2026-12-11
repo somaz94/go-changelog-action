@@ -56,22 +56,42 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Stage the action from this commit
+        # ./ runs the image pinned in action.yml, not this commit's code.
+        run: |
+          set -euo pipefail
+          mkdir .action
+          git archive HEAD | tar -x -C .action
+          sed -i -E "s|^(\s*image:\s*)docker://.*|\1'Dockerfile'|" .action/action.yml
+          grep -qE "^\s*image: 'Dockerfile'$" .action/action.yml
+          echo '/.action/' >> .git/info/exclude
+
       - name: Test Local Action (dry-run)
         id: test-action
-        uses: ./
+        uses: ./.action
         with:
           output_file: CHANGELOG.md
           dry_run: true
 
       - name: Verify Output
+        env:
+          CHANGELOG_FILE: ${{ steps.test-action.outputs.changelog_file }}
+          ENTRIES_COUNT: ${{ steps.test-action.outputs.entries_count }}
+          LATEST_VERSION: ${{ steps.test-action.outputs.latest_version }}
         run: |
-          cat <<'EOF'
-          changelog_file=${{ steps.test-action.outputs.changelog_file }}
-          entries_count=${{ steps.test-action.outputs.entries_count }}
-          latest_version=${{ steps.test-action.outputs.latest_version }}
-          EOF
-          if [ -z "${{ steps.test-action.outputs.changelog_file }}" ]; then
-            echo "FAIL: changelog_file output is empty"
+          printf 'changelog_file=%s\nentries_count=%s\nlatest_version=%s\n' \
+            "$CHANGELOG_FILE" "$ENTRIES_COUNT" "$LATEST_VERSION"
+          if [ "$CHANGELOG_FILE" != "CHANGELOG.md" ]; then
+            echo "FAIL: expected changelog_file=CHANGELOG.md"
+            exit 1
+          fi
+          # fetch-depth: 0 brings the release tags, so each yields an entry.
+          if ! [[ "$ENTRIES_COUNT" =~ ^[0-9]+$ ]] || [ "$ENTRIES_COUNT" -lt 1 ]; then
+            echo "FAIL: expected entries_count >= 1"
+            exit 1
+          fi
+          if ! [[ "$LATEST_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            echo "FAIL: expected latest_version to be a vX.Y.Z tag"
             exit 1
           fi
           echo "PASS: action outputs verified"
